@@ -208,10 +208,41 @@ window.TouApp = window.TouApp || {};
       });
     }
 
-    // Удаление аккаунта / сброс авторизации
-    const btnWipeAccount = document.getElementById("btnWipeAccount");
-    if (btnWipeAccount) {
-      btnWipeAccount.addEventListener("click", async () => {
+    // Удаление аккаунта / всех персональных данных
+    const btnDeleteAccount = document.getElementById("btnDeleteAccount");
+    if (btnDeleteAccount) {
+      const performAccountDeletion = async (uid) => {
+        try {
+          const res = await fetch("/api/settings/delete-account", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user_id: uid })
+          });
+          const json = res.ok ? await res.json().catch(() => ({})) : {};
+          if (res.ok && json.success !== false) {
+            try {
+              localStorage.removeItem("tou_cached_student_data_" + uid);
+              localStorage.removeItem("tou_offline_cache_" + uid);
+            } catch (e) {}
+            if (settingsModal) settingsModal.classList.add("hidden");
+            const okMsg = "✅ Ваши данные успешно удалены. Для повторного входа отправьте /start в боте.";
+            if (app.tg?.showAlert) app.tg.showAlert(okMsg);
+            else alert(okMsg);
+            app.loadData(false, true);
+          } else {
+            const errMsg = "❌ Не удалось удалить данные. Попробуйте позже.";
+            if (app.tg?.showAlert) app.tg.showAlert(errMsg);
+            else alert(errMsg);
+          }
+        } catch (err) {
+          console.error("Ошибка удаления аккаунта:", err);
+          const errMsg = "❌ Ошибка соединения при удалении данных.";
+          if (app.tg?.showAlert) app.tg.showAlert(errMsg);
+          else alert(errMsg);
+        }
+      };
+
+      btnDeleteAccount.addEventListener("click", () => {
         app.triggerHaptic("heavy");
         const uid = getActiveUserId();
         if (app.state.isDemoMode || !uid || uid === "demo") {
@@ -221,26 +252,13 @@ window.TouApp = window.TouApp || {};
           return;
         }
 
-        const confirmed = confirm("Вы действительно хотите удалить свои сохранённые данные авторизации из бота?");
-        if (!confirmed) return;
-
-        try {
-          const res = await fetch("/api/settings/wipe-account", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ user_id: uid })
+        const confirmText = "Вы действительно хотите безвозвратно удалить все свои данные (аккаунт, подписки и кэш) из бота?";
+        if (app.tg?.showConfirm) {
+          app.tg.showConfirm(confirmText, (confirmed) => {
+            if (confirmed) performAccountDeletion(uid);
           });
-          if (res.ok) {
-            try { localStorage.removeItem("tou_cached_student_data_" + uid); } catch (e) {}
-            if (app.tg?.showAlert) {
-              app.tg.showAlert("✅ Ваши данные успешно удалены. Для повторного входа отправьте /start в боте.");
-            } else {
-              alert("✅ Ваши данные успешно удалены. Для повторного входа отправьте /start в боте.");
-            }
-            app.loadData(false, true);
-          }
-        } catch (err) {
-          console.error("Ошибка удаления аккаунта:", err);
+        } else if (confirm(confirmText)) {
+          performAccountDeletion(uid);
         }
       });
     }
