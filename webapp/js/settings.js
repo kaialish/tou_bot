@@ -210,8 +210,26 @@ window.TouApp = window.TouApp || {};
 
     // Удаление аккаунта / всех персональных данных
     const btnDeleteAccount = document.getElementById("btnDeleteAccount");
+    const deleteConfirmModal = document.getElementById("deleteConfirmModal");
+    const btnCancelDeleteAccount = document.getElementById("btnCancelDeleteAccount");
+    const btnConfirmDeleteAccount = document.getElementById("btnConfirmDeleteAccount");
+
+    const showUserNotice = (msg) => {
+      if (app.tg?.initData && app.tg?.showAlert) {
+        try {
+          app.tg.showAlert(msg);
+          return;
+        } catch (e) {}
+      }
+      alert(msg);
+    };
+
     if (btnDeleteAccount) {
       const performAccountDeletion = async (uid) => {
+        if (btnConfirmDeleteAccount) {
+          btnConfirmDeleteAccount.disabled = true;
+          btnConfirmDeleteAccount.textContent = "Удаление...";
+        }
         try {
           const res = await fetch("/api/settings/delete-account", {
             method: "POST",
@@ -224,21 +242,21 @@ window.TouApp = window.TouApp || {};
               localStorage.removeItem("tou_cached_student_data_" + uid);
               localStorage.removeItem("tou_offline_cache_" + uid);
             } catch (e) {}
+            if (deleteConfirmModal) deleteConfirmModal.classList.add("hidden");
             if (settingsModal) settingsModal.classList.add("hidden");
-            const okMsg = "✅ Ваши данные успешно удалены. Для повторного входа отправьте /start в боте.";
-            if (app.tg?.showAlert) app.tg.showAlert(okMsg);
-            else alert(okMsg);
+            showUserNotice("✅ Ваши данные успешно удалены. Для повторного входа отправьте /start в боте.");
             app.loadData(false, true);
           } else {
-            const errMsg = "❌ Не удалось удалить данные. Попробуйте позже.";
-            if (app.tg?.showAlert) app.tg.showAlert(errMsg);
-            else alert(errMsg);
+            showUserNotice("❌ Не удалось удалить данные. Попробуйте позже.");
           }
         } catch (err) {
           console.error("Ошибка удаления аккаунта:", err);
-          const errMsg = "❌ Ошибка соединения при удалении данных.";
-          if (app.tg?.showAlert) app.tg.showAlert(errMsg);
-          else alert(errMsg);
+          showUserNotice("❌ Ошибка соединения при удалении данных.");
+        } finally {
+          if (btnConfirmDeleteAccount) {
+            btnConfirmDeleteAccount.disabled = false;
+            btnConfirmDeleteAccount.textContent = "Да, удалить";
+          }
         }
       };
 
@@ -246,21 +264,40 @@ window.TouApp = window.TouApp || {};
         app.triggerHaptic("heavy");
         const uid = getActiveUserId();
         if (app.state.isDemoMode || !uid || uid === "demo") {
-          const msg = "Вы находитесь в демо-режиме, удаление не требуется.";
-          if (app.tg?.showAlert) app.tg.showAlert(msg);
-          else alert(msg);
+          showUserNotice("Вы находитесь в демо-режиме, удаление не требуется.");
           return;
         }
-
-        const confirmText = "Вы действительно хотите безвозвратно удалить все свои данные (аккаунт, подписки и кэш) из бота?";
-        if (app.tg?.showConfirm) {
-          app.tg.showConfirm(confirmText, (confirmed) => {
-            if (confirmed) performAccountDeletion(uid);
-          });
-        } else if (confirm(confirmText)) {
+        if (deleteConfirmModal) {
+          deleteConfirmModal.classList.remove("hidden");
+        } else if (confirm("Вы действительно хотите безвозвратно удалить все свои данные из бота?")) {
           performAccountDeletion(uid);
         }
       });
+
+      if (btnCancelDeleteAccount) {
+        btnCancelDeleteAccount.addEventListener("click", () => {
+          app.triggerHaptic("light");
+          if (deleteConfirmModal) deleteConfirmModal.classList.add("hidden");
+        });
+      }
+
+      if (deleteConfirmModal) {
+        deleteConfirmModal.addEventListener("click", (e) => {
+          if (e.target === deleteConfirmModal) {
+            deleteConfirmModal.classList.add("hidden");
+          }
+        });
+      }
+
+      if (btnConfirmDeleteAccount) {
+        btnConfirmDeleteAccount.addEventListener("click", () => {
+          app.triggerHaptic("heavy");
+          const uid = getActiveUserId();
+          if (uid && uid !== "demo") {
+            performAccountDeletion(uid);
+          }
+        });
+      }
     }
   };
 
