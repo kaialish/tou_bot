@@ -7,9 +7,9 @@
  */
 async function loadHtmlPartials() {
   const mounts = [
-    { id: "calculatorMount", url: "/static/partials/calculator.html?v=2.6" },
-    { id: "tabAdmin", url: "/static/partials/tab-admin.html?v=2.6" },
-    { id: "modalsMount", url: "/static/partials/modals.html?v=2.6" },
+    { id: "calculatorMount", url: "/static/partials/calculator.html?v=2.7" },
+    { id: "tabAdmin", url: "/static/partials/tab-admin.html?v=2.7" },
+    { id: "modalsMount", url: "/static/partials/modals.html?v=2.7" },
   ];
 
   await Promise.all(
