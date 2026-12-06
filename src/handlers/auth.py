@@ -14,7 +14,7 @@ from src.database import (
 from src.services import get_schedule_html
 from src.keyboards import get_disclaimer_keyboard, get_main_menu_keyboard, get_demo_keyboard, get_storage_mode_keyboard
 from src.states import AuthForm
-from src.utils import DISCLAIMER_TEXT
+from src.utils import DISCLAIMER_TEXT, update_rate_limit
 from src.config import ADMIN_IDS
 
 router = Router()
@@ -106,6 +106,7 @@ async def process_quick_login(callback: CallbackQuery, state: FSMContext):
     if success:
         now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
         await save_cached_schedule(user_id, html_or_err, now_str)
+        update_rate_limit(user_id, action="schedule_refresh")
         await state.set_state(AuthForm.authorized)
         await state.update_data(cached_html=html_or_err, is_offline=False, cached_at=now_str)
 
@@ -168,6 +169,7 @@ async def process_password(message: Message, state: FSMContext):
     if success:
         now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
         await save_cached_schedule(user_id, html_or_err, now_str)
+        update_rate_limit(user_id, action="schedule_refresh")
         await state.update_data(
             cached_html=html_or_err,
             is_offline=False,
@@ -223,6 +225,7 @@ async def process_retry_auth(callback: CallbackQuery, state: FSMContext):
     if success:
         now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
         await save_cached_schedule(callback.from_user.id, html_or_err, now_str)
+        update_rate_limit(callback.from_user.id, action="schedule_refresh")
         await state.set_state(AuthForm.authorized)
         await state.update_data(cached_html=html_or_err, is_offline=False, cached_at=now_str)
         await save_user_credentials(callback.from_user.id, login, password)

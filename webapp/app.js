@@ -64,7 +64,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       const activeEl = document.getElementById(targetTabId);
       if (activeEl) activeEl.classList.remove("hidden");
 
+      const previousTabId = app.state.activeTab;
       app.state.activeTab = targetTabId;
+      if (targetTabId === "tabSchedule" && previousTabId !== targetTabId) {
+        app.refreshSchedule();
+      }
 
       if (targetTabId === "tabAdmin" && app.admin?.renderAdminPanel) {
         app.admin.renderAdminPanel();
@@ -77,19 +81,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (btnRefresh) {
     btnRefresh.addEventListener("click", () => {
       app.triggerHaptic("medium");
-      app.loadData(true);
+      if (!app.state.isDemoMode && app.tg?.initData) app.refreshAll();
+      else app.loadData(true);
     });
   }
 
   // 4. Кнопка переключения Demo / Реальный аккаунт
   const btnToggleDemo = document.getElementById("btnToggleDemo");
   if (btnToggleDemo) {
-    btnToggleDemo.addEventListener("click", () => {
+    btnToggleDemo.addEventListener("click", async () => {
       app.triggerHaptic("medium");
       if (app.state.isDemoMode) {
         const currentUserId = app.tg?.initDataUnsafe?.user?.id || app.urlParams.get("user_id");
         if (currentUserId && currentUserId !== "demo") {
-          app.loadData(false, false);
+          await app.loadData(false, false);
+          app.refreshAll();
         } else {
           const msg = "Вы в демо-режиме! Чтобы подключить своё реальное расписание и оценки, откройте бота @tou_bot и отправьте /start.";
           if (app.tg?.showAlert) app.tg.showAlert(msg);
@@ -119,5 +125,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   }, 60000);
 
   // 7. Первый запуск загрузки данных
-  app.loadData();
+  await app.loadData();
+  app.refreshAll();
 });
