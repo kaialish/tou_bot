@@ -10,6 +10,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 from aiogram.utils.web_app import safe_parse_webapp_init_data
+from bs4 import BeautifulSoup
 
 from src.config import PROJECT_ROOT, get_kz_now, ADMIN_IDS, BOT_TOKEN
 from src.database import (
@@ -77,14 +78,16 @@ def _format_schedule_data(schedule_html: str) -> tuple[dict, dict]:
     return schedule_grouped, live_widget
 
 
-async def handle_student_data(request: web.Request) -> web.Response:
+async def handle_student_data(
+    request: web.Request, *, user_id: int | None = None,
+) -> web.Response:
     """Возвращает агрегированный JSON с расписанием, статусом и успеваемостью."""
-    user_id_param = request.query.get("user_id", "")
-    is_demo = request.query.get("demo", "") == "1" or user_id_param == "demo"
-    user_id = int(user_id_param) if user_id_param.isdigit() else None
-
-    if is_demo or not user_id:
-        return web.json_response(build_demo_payload())
+    if user_id is None:
+        user_id_param = request.query.get("user_id", "")
+        is_demo = request.query.get("demo", "") == "1" or user_id_param == "demo"
+        user_id = int(user_id_param) if user_id_param.isdigit() else None
+        if is_demo or not user_id:
+            return web.json_response(build_demo_payload())
 
     if user_id:
         cached_schedule_res = await get_cached_schedule(user_id)
@@ -142,7 +145,8 @@ async def handle_student_data(request: web.Request) -> web.Response:
         elif cached_zhurnal_res and len(cached_zhurnal_res) > 1:
             last_updated = cached_zhurnal_res[1]
 
-        is_offline = request.query.get("offline") == "1" or bool(request.get("is_offline", False))
+        stale_sections = request.get("stale_sections", [])
+        is_offline = bool(stale_sections) or request.query.get("offline") == "1"
 
         payload = {
             "student": {
@@ -153,6 +157,7 @@ async def handle_student_data(request: web.Request) -> web.Response:
                 "is_demo": False,
                 "is_offline": is_offline,
                 "last_updated": last_updated,
+                "stale_sections": stale_sections,
                 "is_admin": is_admin,
             },
             "settings": {
@@ -178,14 +183,15 @@ async def _refresh_student_schedule(user_id: int, login: str, password: str) -> 
 
     update_rate_limit(user_id, action="schedule_refresh")
     success, html = await get_schedule_html(login, password)
-    if success:
-        updated_at = get_kz_now().strftime("%d.%m.%Y в %H:%M")
-        await save_cached_schedule(user_id, html, updated_at)
-    return success
+    if not success or BeautifulSoup(html, "html.parser").find("table", class_="schedule-table") is None:
+        return False
+
+    updated_at = get_kz_now().strftime("%d.%m.%Y в %H:%M")
+    await save_cached_schedule(user_id, html, updated_at)
+    return True
 
 
-async def handle_schedule_refresh(request: web.Request) -> web.Response:
-    """Обновляет только расписание пользователя, подписанного Telegram."""
+def _get_telegram_user_id(request: web.Request) -> int:
     try:
         init_data = safe_parse_webapp_init_data(BOT_TOKEN, request.headers.get("X-Telegram-Init-Data", ""))
     except ValueError:
@@ -195,7 +201,12 @@ async def handle_schedule_refresh(request: web.Request) -> web.Response:
     if init_data.user is None or not -timedelta(minutes=1) <= auth_age < timedelta(days=1):
         raise web.HTTPUnauthorized()
 
-    user_id = init_data.user.id
+    return init_data.user.id
+
+
+async def handle_schedule_refresh(request: web.Request) -> web.Response:
+    """Обновляет только расписание пользователя, подписанного Telegram."""
+    user_id = _get_telegram_user_id(request)
     creds = await get_user_credentials(user_id)
     refreshed = False
     if creds and creds[1]:
@@ -223,39 +234,58 @@ async def handle_refresh(request: web.Request) -> web.Response:
     if is_demo or not user_id_param or not user_id_param.isdigit():
         return web.json_response(build_demo_payload())
 
-    user_id = int(user_id_param)
+    return await _refresh_student_data(request, int(user_id_param))
 
-    can_refresh, _ = check_rate_limit(user_id, action="webapp_refresh", cooldown_seconds=60)
+
+async def handle_authenticated_refresh(request: web.Request) -> web.Response:
+    """Обновляет данные при входе в Mini App по подписи Telegram."""
+    user_id = _get_telegram_user_id(request)
+    response = await _refresh_student_data(request, user_id, authenticated=True)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+async def _refresh_student_data(
+    request: web.Request, user_id: int, *, authenticated: bool = False,
+) -> web.Response:
+    can_refresh, _ = check_rate_limit(user_id, action="webapp_refresh")
     if not can_refresh:
+        if authenticated:
+            return web.Response(status=204)
         return await handle_student_data(request)
 
     creds = await get_user_credentials(user_id)
-    if not creds:
+    if not creds and not authenticated:
         return web.json_response({"status": "error", "message": "Студент не авторизован в боте"})
+    if not creds or not creds[1]:
+        request["stale_sections"] = ["schedule", "grades", "academic_status"]
+        return await handle_student_data(request, user_id=user_id)
 
     login, password = creds
-    if not password:
-        request["is_offline"] = True
-        return await handle_student_data(request)
-
     update_rate_limit(user_id, action="webapp_refresh")
     now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
-    ok_s = await _refresh_student_schedule(user_id, login, password)
+    stale_sections = []
 
     ok_z, z_html = await get_zhurnal_html(login, password)
-    if ok_z:
-        zhurnal_data = parse_zhurnal(z_html)
+    zhurnal_data = parse_zhurnal(z_html) if ok_z else {}
+    if zhurnal_data.get("courses"):
         await save_cached_zhurnal(user_id, json.dumps(zhurnal_data, ensure_ascii=False), now_str)
+    else:
+        stale_sections.append("grades")
+
+    if await _refresh_student_schedule(user_id, login, password) is False:
+        stale_sections.append("schedule")
 
     ok_d, d_html = await get_dashboard_html(login, password)
-    if ok_d:
-        status_data = parse_academic_status(d_html)
+    status_data = parse_academic_status(d_html) if ok_d else {}
+    status_items = status_data.get("items", [])
+    if any(item.get("value") not in (None, "", "Нет данных") for item in status_items):
         await save_cached_academic_status(user_id, json.dumps(status_data, ensure_ascii=False), now_str)
+    else:
+        stale_sections.append("academic_status")
 
-    if ok_s is False or not (ok_s or ok_z or ok_d):
-        request["is_offline"] = True
-
-    return await handle_student_data(request)
+    request["stale_sections"] = stale_sections
+    return await handle_student_data(request, user_id=user_id)
 
 
 async def handle_user_avatar(request: web.Request) -> web.Response:

@@ -81,7 +81,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (btnRefresh) {
     btnRefresh.addEventListener("click", () => {
       app.triggerHaptic("medium");
-      app.loadData(true);
+      if (!app.state.isDemoMode && app.tg?.initData) app.refreshAll();
+      else app.loadData(true);
     });
   }
 
@@ -94,7 +95,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const currentUserId = app.tg?.initDataUnsafe?.user?.id || app.urlParams.get("user_id");
         if (currentUserId && currentUserId !== "demo") {
           await app.loadData(false, false);
-          app.refreshSchedule();
+          app.refreshAll();
         } else {
           const msg = "Вы в демо-режиме! Чтобы подключить своё реальное расписание и оценки, откройте бота @tou_bot и отправьте /start.";
           if (app.tg?.showAlert) app.tg.showAlert(msg);
@@ -125,5 +126,5 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // 7. Первый запуск загрузки данных
   await app.loadData();
-  app.refreshSchedule();
+  app.refreshAll();
 });

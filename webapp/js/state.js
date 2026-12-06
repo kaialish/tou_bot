@@ -59,12 +59,72 @@ window.TouApp = window.TouApp || {};
   };
 
   let scheduleRefreshPromise = null;
+  let fullRefreshPromise = null;
   let modeGeneration = 0;
+
+  function markScheduleStale(student, isStale) {
+    const stale = new Set(student.stale_sections || []);
+    if (isStale) stale.add("schedule");
+    else stale.delete("schedule");
+    student.stale_sections = [...stale];
+    student.is_offline = stale.size > 0;
+  }
+
+  // Один общий запрос для автоматического и ручного обновления.
+  app.refreshAll = function () {
+    const initData = app.tg?.initData;
+    if (app.state.isDemoMode || !initData) return Promise.resolve();
+    if (fullRefreshPromise) return fullRefreshPromise;
+    const generation = modeGeneration;
+    const pendingSchedule = scheduleRefreshPromise;
+    const refreshIcon = document.getElementById("refreshIcon");
+    refreshIcon?.classList.add("animate-spin");
+
+    const userId = app.tg?.initDataUnsafe?.user?.id || app.urlParams.get("user_id");
+    const requestPromise = (async () => {
+      try {
+        if (pendingSchedule) {
+          await pendingSchedule;
+          if (generation !== modeGeneration || app.state.isDemoMode) return;
+        }
+        const response = await fetch("/api/refresh", {
+          method: "POST", headers: { "X-Telegram-Init-Data": initData },
+        });
+        if (response.status === 204) return;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (generation !== modeGeneration || app.state.isDemoMode || !data.schedule || !data.student || data.student.is_demo) return;
+        app.state.data = data;
+        app.state.realData = data;
+        if (userId) {
+          try { localStorage.setItem("tou_cached_student_data_" + userId, JSON.stringify(data)); } catch (e) {}
+        }
+        app.renderAll();
+      } catch (err) {
+        if (generation !== modeGeneration || app.state.isDemoMode) return;
+        const data = app.state.data;
+        if (data && !data.student?.is_demo && data.schedule) {
+          data.student = data.student || {};
+          data.student.stale_sections = ["schedule", "grades", "academic_status"];
+          data.student.is_offline = true;
+          app.renderAll();
+        }
+      }
+    })().finally(() => {
+      if (fullRefreshPromise === requestPromise) {
+        fullRefreshPromise = null;
+        refreshIcon?.classList.remove("animate-spin");
+      }
+    });
+    fullRefreshPromise = requestPromise;
+    return requestPromise;
+  };
 
   // Обновляем только расписание, не затрагивая журнал и академический статус.
   app.refreshSchedule = function () {
     const initData = app.tg?.initData;
     if (app.state.isDemoMode || !initData) return Promise.resolve();
+    if (fullRefreshPromise) return fullRefreshPromise;
     if (scheduleRefreshPromise) return scheduleRefreshPromise;
 
     const generation = modeGeneration;
@@ -87,7 +147,7 @@ window.TouApp = window.TouApp || {};
           data.live_widget = result.live_widget;
           data.student.last_updated = result.last_updated;
         }
-        data.student.is_offline = result.is_offline;
+        markScheduleStale(data.student, result.is_offline);
         app.state.realData = data;
         if (userId) {
           try { localStorage.setItem("tou_cached_student_data_" + userId, JSON.stringify(data)); } catch (e) {}
@@ -98,7 +158,7 @@ window.TouApp = window.TouApp || {};
         const data = app.state.data;
         if (data && !data.student?.is_demo && data.schedule) {
           data.student = data.student || {};
-          data.student.is_offline = true;
+          markScheduleStale(data.student, true);
           app.renderAll();
         }
       }
@@ -117,6 +177,7 @@ window.TouApp = window.TouApp || {};
     if (switchMode !== null) {
       modeGeneration++;
       scheduleRefreshPromise = null;
+      fullRefreshPromise = null;
       app.state.isDemoMode = switchMode;
     }
 
@@ -160,7 +221,9 @@ window.TouApp = window.TouApp || {};
       app.fallbackToOfflineCache(userId);
     } finally {
       if (refreshIcon) {
-        setTimeout(() => refreshIcon.classList.remove("animate-spin"), 500);
+        setTimeout(() => {
+          if (!fullRefreshPromise) refreshIcon.classList.remove("animate-spin");
+        }, 500);
       }
       app.renderAll();
     }
@@ -204,11 +267,12 @@ window.TouApp = window.TouApp || {};
     if (offlineBadge) {
       if (student.is_offline && !isDemo) {
         offlineBadge.classList.remove("hidden");
-        if (student.last_updated) {
-          offlineBadge.textContent = `Кэш: ${student.last_updated}`;
-          offlineBadge.title = `Данные сохранены из кэша от ${student.last_updated}`;
-        } else {
-          offlineBadge.textContent = "Оффлайн";
+        const sectionLabels = { schedule: "расписание", grades: "оценки", academic_status: "академический статус" };
+        const sections = (student.stale_sections || []).map(key => sectionLabels[key]).filter(Boolean);
+        offlineBadge.textContent = sections.length ? "Есть кэш" : "Оффлайн";
+        offlineBadge.title = sections.length ? `Из кэша: ${sections.join(", ")}` : "Используются сохранённые данные";
+        if (sections.includes("расписание") && student.last_updated) {
+          offlineBadge.title += `. Расписание от ${student.last_updated}`;
         }
       } else {
         offlineBadge.classList.add("hidden");

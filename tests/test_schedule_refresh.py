@@ -35,6 +35,37 @@ def schedule_html(subject):
     """
 
 
+def journal_html():
+    def cells(values):
+        return "".join(f"<td>{value}</td>" for value in values)
+
+    headers = (
+        '<td colspan="9">Лекции</td><td colspan="2">Текущие</td>'
+        '<td colspan="2">По ведомости</td><td rowspan="2">Р1</td>'
+        '<td colspan="8">Лекции</td><td colspan="2">Текущие</td>'
+        '<td colspan="2">По ведомости</td><td rowspan="2">Р2</td>'
+    )
+    columns = list(range(1, 9)) + ["Сред.", "ТУ1", "РК1", "ТУ1", "РК1"]
+    columns += list(range(9, 16)) + ["Сред.", "ТУ2", "РК2", "ТУ2", "РК2"]
+    values = [0] + [80] * 8 + [80, 40, 70, 40, 70, 74]
+    values += [90] * 7 + [90, 45, 60, 45, 60, 78] + [76, "", "", "", ""]
+    return (
+        '<div>Неделя: <b>4</b></div><section class="student-zhurnal__course">'
+        '<div class="student-zhurnal__course-head"><h2>Test course</h2></div>'
+        f'<table><tr><td>Header</td></tr><tr>{headers}</tr>'
+        f'<tr>{cells(columns)}</tr><tr>{cells(values)}</tr></table></section>'
+    )
+
+
+def status_html():
+    return (
+        '<section class="student-card"><h2>Академический статус</h2>'
+        '<span class="student-chip">В норме</span><div class="student-check">'
+        '<span class="student-check__label">Synthetic</span>'
+        '<span class="student-check__value">OK</span></div></section>'
+    )
+
+
 def signed_init_data(auth_date=NOW):
     fields = {
         "auth_date": str(int(auth_date.timestamp())),
@@ -46,7 +77,7 @@ def signed_init_data(auth_date=NOW):
     return urlencode(fields)
 
 
-class ScheduleRefreshTests(unittest.IsolatedAsyncioTestCase):
+class ScheduleRefreshFixture:
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
@@ -78,6 +109,7 @@ class ScheduleRefreshTests(unittest.IsolatedAsyncioTestCase):
         ))
         self.app = create_app()
 
+class ScheduleRefreshTests(ScheduleRefreshFixture, unittest.IsolatedAsyncioTestCase):
     async def refresh(self, init_data, query=""):
         request = make_mocked_request(
             "POST", "/api/schedule/refresh" + query,
@@ -140,3 +172,128 @@ class ScheduleRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.portal.assert_awaited_once()
         self.journal.assert_awaited_once()
         self.dashboard.assert_awaited_once()
+
+class FullSnapshotRefreshTests(ScheduleRefreshFixture, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        self.grades_cache = (json.dumps({"current_week": 2, "courses": [{"title": "Old"}]}), OLD_STAMP)
+        self.status_cache = (json.dumps({"status_badge": "Old", "items": [{"name": "Old", "value": "old"}]}), OLD_STAMP)
+
+        async def save_grades(user_id, value, timestamp):
+            self.grades_cache = (value, timestamp)
+
+        async def save_status(user_id, value, timestamp):
+            self.status_cache = (value, timestamp)
+
+        def install(name, mock):
+            active = patch.object(routes_student, name, mock)
+            result = active.start()
+            self.addCleanup(active.stop)
+            return result
+
+        self.read_grades = install("get_cached_zhurnal", AsyncMock(side_effect=lambda _: self.grades_cache))
+        self.read_status = install("get_cached_academic_status", AsyncMock(side_effect=lambda _: self.status_cache))
+        self.save_grades = install("save_cached_zhurnal", AsyncMock(side_effect=save_grades))
+        self.save_status = install("save_cached_academic_status", AsyncMock(side_effect=save_status))
+        install("is_user_subscribed", AsyncMock(return_value=False))
+        install("get_user_mook_setting", AsyncMock(return_value=False))
+
+    async def refresh(self, init_data, query=""):
+        request = make_mocked_request(
+            "POST", "/api/refresh" + query,
+            headers={"X-Telegram-Init-Data": init_data}, app=self.app,
+        )
+        match = await self.app.router.resolve(request)
+        return await match.handler(request)
+
+    async def test_signed_snapshot_saves_and_returns_all_sections(self):
+        self.journal.return_value = (True, journal_html())
+        self.dashboard.return_value = (True, status_html())
+        response = await self.refresh(signed_init_data(), "?user_id=9876")
+        self.assertEqual(response.status, 200)
+        data = json.loads(response.text)
+        self.assertEqual(data["student"]["login"], "test")
+        self.assertEqual(data["schedule"]["Понедельник"][0]["subject"], "Новая пара")
+        self.assertEqual(data["grades"]["courses"][0]["title"], "Test course")
+        self.assertEqual(data["status_checks"][0]["value"], "OK")
+        self.assertEqual(data["student"]["stale_sections"], [])
+        self.assertEqual(json.loads(self.grades_cache[0])["courses"][0]["title"], "Test course")
+        self.assertEqual(json.loads(self.status_cache[0])["items"][0]["value"], "OK")
+        self.assertEqual(self.save_grades.await_args.args[0], USER_ID)
+        self.assertEqual(self.save_status.await_args.args[0], USER_ID)
+        for call in self.creds.await_args_list + self.read_grades.await_args_list + self.read_status.await_args_list:
+            self.assertEqual(call.args[0], USER_ID)
+
+    async def test_grades_update_when_status_fails(self):
+        self.journal.return_value = (True, journal_html())
+        self.dashboard.return_value = (False, "offline")
+        response = await self.refresh(signed_init_data())
+        self.assertEqual(response.status, 200)
+        data = json.loads(response.text)
+        self.assertEqual(data["grades"]["courses"][0]["title"], "Test course")
+        self.assertEqual(data["status_checks"][0]["value"], "old")
+        self.assertEqual(data["student"]["stale_sections"], ["academic_status"])
+        self.save_grades.assert_awaited_once()
+        self.save_status.assert_not_awaited()
+
+    async def test_rejects_missing_or_invalid_signature_before_user_access(self):
+        for init_data in ("", "invalid", signed_init_data(NOW - timedelta(days=2))):
+            with self.subTest(init_data=init_data), self.assertRaises(web.HTTPUnauthorized):
+                await self.refresh(init_data, "?user_id=9876")
+        self.creds.assert_not_awaited()
+        self.read_cache.assert_not_awaited()
+        self.read_grades.assert_not_awaited()
+        self.read_status.assert_not_awaited()
+        self.portal.assert_not_awaited()
+        self.journal.assert_not_awaited()
+        self.dashboard.assert_not_awaited()
+
+    async def test_invalid_pages_preserve_cache_and_report_stale_sections(self):
+        self.portal.return_value = (True, "<html>unrelated page</html>")
+        self.journal.return_value = (True, "<html>unrelated page</html>")
+        self.dashboard.return_value = (True, "<html>unrelated page</html>")
+        response = await self.refresh(signed_init_data())
+        self.assertEqual(response.status, 200)
+        data = json.loads(response.text)
+        self.assertEqual(set(data["student"]["stale_sections"]), {"schedule", "grades", "academic_status"})
+        self.assertEqual(data["schedule"]["Понедельник"][0]["subject"], "Сохранённая пара")
+        self.assertEqual(data["grades"]["courses"][0]["title"], "Old")
+        self.assertEqual(data["status_checks"][0]["value"], "old")
+        self.save_cache.assert_not_awaited()
+        self.save_grades.assert_not_awaited()
+        self.save_status.assert_not_awaited()
+
+    async def test_schedule_cooldown_still_refreshes_other_sections_and_repeat_is_204(self):
+        rate_limit.update_rate_limit(USER_ID, action="schedule_refresh")
+        response = await self.refresh(signed_init_data())
+        self.assertEqual(response.status, 200)
+        self.portal.assert_not_awaited()
+        self.journal.assert_awaited_once()
+        self.dashboard.assert_awaited_once()
+        repeated = await self.refresh(signed_init_data())
+        self.assertEqual(repeated.status, 204)
+        self.journal.assert_awaited_once()
+        self.dashboard.assert_awaited_once()
+    async def test_signed_payload_without_user_is_rejected(self):
+        fields = {"auth_date": str(int(NOW.timestamp()))}
+        signing_key = hmac.digest(b"WebAppData", TEST_TOKEN.encode(), "sha256")
+        fields["hash"] = hmac.digest(signing_key, f"auth_date={fields['auth_date']}".encode(), "sha256").hex()
+        with self.assertRaises(web.HTTPUnauthorized):
+            await self.refresh(urlencode(fields), "?user_id=9876")
+        self.creds.assert_not_awaited()
+        self.portal.assert_not_awaited()
+
+    async def test_empty_results_preserve_cache(self):
+        self.portal.return_value = (True, "")
+        self.journal.return_value = (True, "")
+        self.dashboard.return_value = (True, "")
+        response = await self.refresh(signed_init_data())
+        self.assertEqual(response.status, 200)
+        data = json.loads(response.text)
+        self.assertEqual(set(data["student"]["stale_sections"]), {"schedule", "grades", "academic_status"})
+        self.assertEqual(data["schedule"]["Понедельник"][0]["subject"], "Сохранённая пара")
+        self.assertEqual(data["grades"]["courses"][0]["title"], "Old")
+        self.assertEqual(data["status_checks"][0]["value"], "old")
+        self.save_cache.assert_not_awaited()
+        self.save_grades.assert_not_awaited()
+        self.save_status.assert_not_awaited()
