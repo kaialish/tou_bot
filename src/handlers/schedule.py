@@ -38,17 +38,16 @@ def _format_offline_header(is_offline: bool, cached_at: str) -> str:
     return ""
 
 
-async def _ensure_cached_schedule(callback: CallbackQuery, state: FSMContext) -> tuple[str | None, bool, str]:
-    """
-    Проверяет наличие расписания в FSM или БД. Если нет — загружает с портала ToU.
-    Возвращает (html_content, is_offline, cached_at) или (None, False, "").
-    """
+async def _ensure_cached_schedule(
+    callback: CallbackQuery, state: FSMContext, *, force_refresh: bool = False,
+) -> tuple[str | None, bool, str]:
+    """Загружает расписание и использует последний кэш при сбое портала."""
     user_data = await state.get_data()
     cached_html = user_data.get("cached_html")
     is_offline = user_data.get("is_offline", False)
     cached_at = user_data.get("cached_at", "")
 
-    if cached_html:
+    if cached_html and not force_refresh:
         return cached_html, is_offline, cached_at
 
     login = user_data.get("login")
@@ -58,6 +57,9 @@ async def _ensure_cached_schedule(callback: CallbackQuery, state: FSMContext) ->
         if saved_data:
             login, password = saved_data
             await state.update_data(login=login, password=password)
+        elif cached_html:
+            await callback.answer()
+            return cached_html, is_offline, cached_at
         else:
             await callback.answer("Сессия истекла. Нажмите /start заново.", show_alert=True)
             return None, False, ""
@@ -65,31 +67,27 @@ async def _ensure_cached_schedule(callback: CallbackQuery, state: FSMContext) ->
     await callback.answer("🔄 Загружаем данные...")
     success, html_or_err = await get_schedule_html(login, password, bot=callback.bot)
     if success:
-        cached_html = html_or_err
-        now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
-        await save_cached_schedule(callback.from_user.id, cached_html, now_str)
-        is_offline = False
-        cached_at = now_str
-        await state.update_data(cached_html=cached_html, is_offline=is_offline, cached_at=cached_at)
-        return cached_html, is_offline, cached_at
-    else:
-        # Проверяем кэш БД
-        db_cached = await get_cached_schedule(callback.from_user.id)
-        if db_cached:
-            cached_html, cached_at = db_cached
-            is_offline = True
-            await state.update_data(cached_html=cached_html, is_offline=is_offline, cached_at=cached_at)
-            return cached_html, is_offline, cached_at
-        else:
-            retry_kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🔄 Повторить попытку", callback_data="menu_schedule")],
-                [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="back_to_main_menu")]
-            ])
-            try:
-                await callback.message.edit_text(html_or_err, parse_mode="HTML", reply_markup=retry_kb)
-            except Exception:
-                await callback.message.answer(html_or_err, parse_mode="HTML", reply_markup=retry_kb)
-            return None, False, ""
+        cached_at = get_kz_now().strftime("%d.%m.%Y в %H:%M")
+        await save_cached_schedule(callback.from_user.id, html_or_err, cached_at)
+        await state.update_data(cached_html=html_or_err, is_offline=False, cached_at=cached_at)
+        return html_or_err, False, cached_at
+
+    db_cached = await get_cached_schedule(callback.from_user.id)
+    if db_cached:
+        cached_html, cached_at = db_cached
+    if cached_html:
+        await state.update_data(cached_html=cached_html, is_offline=True, cached_at=cached_at)
+        return cached_html, True, cached_at
+
+    retry_kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔄 Повторить попытку", callback_data="menu_schedule")],
+        [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="back_to_main_menu")]
+    ])
+    try:
+        await callback.message.edit_text(html_or_err, parse_mode="HTML", reply_markup=retry_kb)
+    except Exception:
+        await callback.message.answer(html_or_err, parse_mode="HTML", reply_markup=retry_kb)
+    return None, False, ""
 
 
 async def _render_schedule(
@@ -262,8 +260,10 @@ async def _render_schedule(
 
 @router.callback_query(F.data == "menu_schedule")
 async def process_menu_schedule(callback: CallbackQuery, state: FSMContext):
-    """Переход в раздел Расписание."""
-    cached_html, is_offline, cached_at = await _ensure_cached_schedule(callback, state)
+    """Обновляет расписание при открытии раздела."""
+    cached_html, is_offline, cached_at = await _ensure_cached_schedule(
+        callback, state, force_refresh=True,
+    )
     if not cached_html:
         return
 
