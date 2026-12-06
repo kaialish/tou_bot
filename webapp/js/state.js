@@ -58,12 +58,65 @@ window.TouApp = window.TouApp || {};
     }
   };
 
+  let scheduleRefreshPromise = null;
+  let modeGeneration = 0;
+
+  // Обновляем только расписание, не затрагивая журнал и академический статус.
+  app.refreshSchedule = function () {
+    const initData = app.tg?.initData;
+    if (app.state.isDemoMode || !initData) return Promise.resolve();
+    if (scheduleRefreshPromise) return scheduleRefreshPromise;
+
+    const generation = modeGeneration;
+    const userId = app.tg?.initDataUnsafe?.user?.id || app.urlParams.get("user_id");
+    const requestPromise = (async () => {
+      try {
+        const response = await fetch("/api/schedule/refresh", {
+          method: "POST",
+          headers: { "X-Telegram-Init-Data": initData },
+        });
+        if (response.status === 204) return;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const result = await response.json();
+        if (generation !== modeGeneration || app.state.isDemoMode || !result.schedule) return;
+        const data = app.state.data;
+        if (!data || data.student?.is_demo) return;
+        data.student = data.student || {};
+        if (!result.is_offline || result.last_updated) {
+          data.schedule = result.schedule;
+          data.live_widget = result.live_widget;
+          data.student.last_updated = result.last_updated;
+        }
+        data.student.is_offline = result.is_offline;
+        app.state.realData = data;
+        if (userId) {
+          try { localStorage.setItem("tou_cached_student_data_" + userId, JSON.stringify(data)); } catch (e) {}
+        }
+        app.renderAll();
+      } catch (err) {
+        if (generation !== modeGeneration || app.state.isDemoMode) return;
+        const data = app.state.data;
+        if (data && !data.student?.is_demo && data.schedule) {
+          data.student = data.student || {};
+          data.student.is_offline = true;
+          app.renderAll();
+        }
+      }
+    })().finally(() => {
+      if (scheduleRefreshPromise === requestPromise) scheduleRefreshPromise = null;
+    });
+    scheduleRefreshPromise = requestPromise;
+    return requestPromise;
+  };
+
   // Загрузка данных с бэкенда
   app.loadData = async function (forceRefresh = false, switchMode = null) {
     const refreshIcon = document.getElementById("refreshIcon");
     if (refreshIcon) refreshIcon.classList.add("animate-spin");
 
     if (switchMode !== null) {
+      modeGeneration++;
+      scheduleRefreshPromise = null;
       app.state.isDemoMode = switchMode;
     }
 

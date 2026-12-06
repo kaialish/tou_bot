@@ -4,10 +4,12 @@
 import json
 import re
 import time
+from datetime import timedelta
 from pathlib import Path
 
 import aiohttp
 from aiohttp import web
+from aiogram.utils.web_app import safe_parse_webapp_init_data
 
 from src.config import PROJECT_ROOT, get_kz_now, ADMIN_IDS, BOT_TOKEN
 from src.database import (
@@ -48,6 +50,33 @@ async def handle_index(request: web.Request) -> web.FileResponse:
     )
 
 
+def _format_schedule_data(schedule_html: str) -> tuple[dict, dict]:
+    schedule_grouped = format_schedule_for_api(schedule_html) if schedule_html else {}
+    now_lessons = parse_schedule_items(schedule_html, day="today") if schedule_html else []
+    live_status = get_current_lesson_status(today_lessons=now_lessons)
+
+    user_lesson_num = live_status.get("user_lesson_number") or live_status.get("slot", {}).get("number", 0)
+    bell_slot_num = live_status.get("bell_slot_number") or live_status.get("slot", {}).get("number", 0)
+
+    live_widget = {
+        "status": live_status.get("status", "no_lessons_today"),
+        "lesson_number": user_lesson_num,
+        "bell_slot_number": bell_slot_num,
+        "start": live_status.get("slot", {}).get("start", ""),
+        "end": live_status.get("slot", {}).get("end", ""),
+        "subject": live_status.get("lesson", {}).get("subject", ""),
+        "type": live_status.get("lesson", {}).get("type", ""),
+        "room": live_status.get("lesson", {}).get("room", ""),
+        "teacher": live_status.get("lesson", {}).get("teacher", ""),
+        "remaining_minutes": live_status.get("remaining_minutes", 0),
+        "break_duration": live_status.get("break_duration", 10),
+        "next_subject": live_status.get("next_lesson", {}).get("subject", "") if live_status.get("next_lesson") else "",
+        "next_room": live_status.get("next_lesson", {}).get("room", "") if live_status.get("next_lesson") else "",
+        "next_lesson_number": live_status.get("next_user_lesson_number") or 0,
+    }
+    return schedule_grouped, live_widget
+
+
 async def handle_student_data(request: web.Request) -> web.Response:
     """Возвращает агрегированный JSON с расписанием, статусом и успеваемостью."""
     user_id_param = request.query.get("user_id", "")
@@ -68,33 +97,8 @@ async def handle_student_data(request: web.Request) -> web.Response:
 
         login = creds[0] if creds else f"ID: {user_id}"
 
-        # 1. Расписание
         schedule_html = cached_schedule_res[0] if cached_schedule_res else ""
-        schedule_grouped = format_schedule_for_api(schedule_html) if schedule_html else {}
-
-        # 2. Виджет текущей пары
-        now_lessons = parse_schedule_items(schedule_html, day="today") if schedule_html else []
-        live_status = get_current_lesson_status(today_lessons=now_lessons)
-
-        user_lesson_num = live_status.get("user_lesson_number") or live_status.get("slot", {}).get("number", 0)
-        bell_slot_num = live_status.get("bell_slot_number") or live_status.get("slot", {}).get("number", 0)
-
-        live_widget = {
-            "status": live_status.get("status", "no_lessons_today"),
-            "lesson_number": user_lesson_num,
-            "bell_slot_number": bell_slot_num,
-            "start": live_status.get("slot", {}).get("start", ""),
-            "end": live_status.get("slot", {}).get("end", ""),
-            "subject": live_status.get("lesson", {}).get("subject", ""),
-            "type": live_status.get("lesson", {}).get("type", ""),
-            "room": live_status.get("lesson", {}).get("room", ""),
-            "teacher": live_status.get("lesson", {}).get("teacher", ""),
-            "remaining_minutes": live_status.get("remaining_minutes", 0),
-            "break_duration": live_status.get("break_duration", 10),
-            "next_subject": live_status.get("next_lesson", {}).get("subject", "") if live_status.get("next_lesson") else "",
-            "next_room": live_status.get("next_lesson", {}).get("room", "") if live_status.get("next_lesson") else "",
-            "next_lesson_number": live_status.get("next_user_lesson_number") or 0,
-        }
+        schedule_grouped, live_widget = _format_schedule_data(schedule_html)
 
         # 3. Успеваемость (Журнал)
         zhurnal_raw = cached_zhurnal_res[0] if cached_zhurnal_res else "{}"
@@ -166,6 +170,51 @@ async def handle_student_data(request: web.Request) -> web.Response:
     return web.json_response(build_demo_payload())
 
 
+async def _refresh_student_schedule(user_id: int, login: str, password: str) -> bool | None:
+    """Возвращает None, если запрос пропущен из-за ограничения частоты."""
+    can_refresh, _ = check_rate_limit(user_id, action="schedule_refresh")
+    if not can_refresh:
+        return None
+
+    update_rate_limit(user_id, action="schedule_refresh")
+    success, html = await get_schedule_html(login, password)
+    if success:
+        updated_at = get_kz_now().strftime("%d.%m.%Y в %H:%M")
+        await save_cached_schedule(user_id, html, updated_at)
+    return success
+
+
+async def handle_schedule_refresh(request: web.Request) -> web.Response:
+    """Обновляет только расписание пользователя, подписанного Telegram."""
+    try:
+        init_data = safe_parse_webapp_init_data(BOT_TOKEN, request.headers.get("X-Telegram-Init-Data", ""))
+    except ValueError:
+        raise web.HTTPUnauthorized() from None
+
+    auth_age = get_kz_now() - init_data.auth_date
+    if init_data.user is None or not -timedelta(minutes=1) <= auth_age < timedelta(days=1):
+        raise web.HTTPUnauthorized()
+
+    user_id = init_data.user.id
+    creds = await get_user_credentials(user_id)
+    refreshed = False
+    if creds and creds[1]:
+        login, password = creds
+        refreshed = await _refresh_student_schedule(user_id, login, password)
+        if refreshed is None:
+            return web.Response(status=204)
+
+    cached = await get_cached_schedule(user_id)
+    html, updated_at = cached if cached else ("", "")
+    schedule, live_widget = _format_schedule_data(html)
+    return web.json_response({
+        "schedule": schedule,
+        "live_widget": live_widget,
+        "last_updated": updated_at,
+        "is_offline": not refreshed,
+    }, headers={"Cache-Control": "no-store"})
+
+
 async def handle_refresh(request: web.Request) -> web.Response:
     """Принудительно обновляет данные с портала ToU и сохраняет в БД с защитой от спам-запросов (Rate Limit)."""
     user_id_param = request.query.get("user_id", "")
@@ -184,14 +233,14 @@ async def handle_refresh(request: web.Request) -> web.Response:
     if not creds:
         return web.json_response({"status": "error", "message": "Студент не авторизован в боте"})
 
-    update_rate_limit(user_id, action="webapp_refresh")
-
     login, password = creds
-    now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
+    if not password:
+        request["is_offline"] = True
+        return await handle_student_data(request)
 
-    ok_s, s_html = await get_schedule_html(login, password)
-    if ok_s:
-        await save_cached_schedule(user_id, s_html, now_str)
+    update_rate_limit(user_id, action="webapp_refresh")
+    now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
+    ok_s = await _refresh_student_schedule(user_id, login, password)
 
     ok_z, z_html = await get_zhurnal_html(login, password)
     if ok_z:
@@ -203,7 +252,7 @@ async def handle_refresh(request: web.Request) -> web.Response:
         status_data = parse_academic_status(d_html)
         await save_cached_academic_status(user_id, json.dumps(status_data, ensure_ascii=False), now_str)
 
-    if not (ok_s or ok_z or ok_d):
+    if ok_s is False or not (ok_s or ok_z or ok_d):
         request["is_offline"] = True
 
     return await handle_student_data(request)

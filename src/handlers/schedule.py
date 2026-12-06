@@ -54,16 +54,35 @@ async def _ensure_cached_schedule(
     password = user_data.get("password")
     if not login or not password:
         saved_data = await get_user_credentials(callback.from_user.id)
-        if saved_data:
+        if saved_data and saved_data[1]:
             login, password = saved_data
             await state.update_data(login=login, password=password)
-        elif cached_html:
-            await callback.answer()
-            return cached_html, is_offline, cached_at
         else:
-            await callback.answer("Сессия истекла. Нажмите /start заново.", show_alert=True)
+            db_cached = await get_cached_schedule(callback.from_user.id)
+            if db_cached:
+                cached_html, cached_at = db_cached
+            if cached_html:
+                await state.update_data(cached_html=cached_html, is_offline=True, cached_at=cached_at)
+                await callback.answer()
+                return cached_html, True, cached_at
+            await callback.answer("Для обновления расписания войдите через /start.", show_alert=True)
             return None, False, ""
 
+    user_id = callback.from_user.id
+    can_refresh, remaining = check_rate_limit(user_id, action="schedule_refresh")
+    if not can_refresh:
+        db_cached = await get_cached_schedule(user_id)
+        if db_cached and db_cached != (cached_html, cached_at):
+            cached_html, cached_at = db_cached
+            is_offline = False
+            await state.update_data(cached_html=cached_html, is_offline=is_offline, cached_at=cached_at)
+        if cached_html:
+            await callback.answer()
+            return cached_html, is_offline, cached_at
+        await callback.answer(f"⏳ Подождите ещё {remaining} сек. и откройте расписание снова.", show_alert=True)
+        return None, False, ""
+
+    update_rate_limit(user_id, action="schedule_refresh")
     await callback.answer("🔄 Загружаем данные...")
     success, html_or_err = await get_schedule_html(login, password, bot=callback.bot)
     if success:
@@ -337,14 +356,14 @@ async def process_refresh_schedule(callback: CallbackQuery, state: FSMContext):
 
     if not login or not password:
         saved_data = await get_user_credentials(callback.from_user.id)
-        if saved_data:
+        if saved_data and saved_data[1]:
             login, password = saved_data
             await state.update_data(login=login, password=password)
         else:
-            await callback.answer("Сессия истекла. Нажмите /start заново.", show_alert=True)
+            await callback.answer("Для обновления расписания войдите через /start.", show_alert=True)
             return
 
-    can_refresh, remaining = check_rate_limit(callback.from_user.id, action="schedule_refresh", cooldown_seconds=60)
+    can_refresh, remaining = check_rate_limit(callback.from_user.id, action="schedule_refresh")
     if not can_refresh:
         await callback.answer(f"⏳ Слишком частые запросы к ToU. Подождите ещё {remaining} сек.", show_alert=True)
         return
