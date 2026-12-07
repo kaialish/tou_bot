@@ -16,6 +16,7 @@ from src.database import (
     save_cached_schedule,
     set_last_notification_msg_id,
 )
+from src.services.background_sync import auto_refresh_all_users_task
 from src.services.notification_formatter import (  # noqa: F401
     format_user_notification,
     get_user_slots_today,
@@ -167,8 +168,22 @@ def start_scheduler(bot: Bot) -> AsyncIOScheduler:
         send_notification_task,
         IntervalTrigger(seconds=5),
         args=[bot],
-        id="lesson_notification_job"
+        id="lesson_notification_job",
+        max_instances=1,
+        coalesce=True,
     )
+
+    first_sync_at = (datetime.now(kz_tz) if kz_tz else datetime.now()) + timedelta(seconds=20)
+    scheduler.add_job(
+        auto_refresh_all_users_task,
+        IntervalTrigger(minutes=15),
+        args=[bot],
+        id="background_auto_refresh_job",
+        next_run_time=first_sync_at,
+        max_instances=1,
+        coalesce=True,
+    )
+
     scheduler.start()
-    print("✅ Планировщик уведомлений запущен (проверка каждые 5 секунд)")
+    print("✅ Планировщик запущен (уведомления: 5 сек, автообновление БД: каждые 15 мин)")
     return scheduler

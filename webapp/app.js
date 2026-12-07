@@ -7,9 +7,9 @@
  */
 async function loadHtmlPartials() {
   const mounts = [
-    { id: "calculatorMount", url: "/static/partials/calculator.html?v=2.7" },
-    { id: "tabAdmin", url: "/static/partials/tab-admin.html?v=2.7" },
-    { id: "modalsMount", url: "/static/partials/modals.html?v=2.7" },
+    { id: "calculatorMount", url: "/static/partials/calculator.html?v=2.8" },
+    { id: "tabAdmin", url: "/static/partials/tab-admin.html?v=2.8" },
+    { id: "modalsMount", url: "/static/partials/modals.html?v=2.8" },
   ];
 
   await Promise.all(
@@ -95,7 +95,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         const currentUserId = app.tg?.initDataUnsafe?.user?.id || app.urlParams.get("user_id");
         if (currentUserId && currentUserId !== "demo") {
           await app.loadData(false, false);
-          app.refreshAll();
         } else {
           const msg = "Вы в демо-режиме! Чтобы подключить своё реальное расписание и оценки, откройте бота @tou_bot и отправьте /start.";
           if (app.tg?.showAlert) app.tg.showAlert(msg);
@@ -124,7 +123,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }, 60000);
 
-  // 7. Первый запуск загрузки данных
+  // 7. Первый запуск загрузки данных (берём актуальный кэш из БД без ожидания портала; кнопка 🔄 для ручного обновления)
   await app.loadData();
-  app.refreshAll();
 });

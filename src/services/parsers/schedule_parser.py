@@ -11,6 +11,7 @@ _IDX_TO_WEEKDAY = {v: k for k, v in WEEKDAY_MAP.items()}
 
 _LESSON_TYPES = ["пр./сем.", "лаб./сем.", "лек.", "лаб.", "пр.", "сем."]
 _RE_CODE = re.compile(r'\s*\(\w{3,}\d{3,}\)\s*$')
+_HIDDEN_SUBJECT_KEYWORDS = ("военка", "военная")
 
 _NUM_EMOJIS = {
     1: "1️⃣", 2: "2️⃣", 3: "3️⃣", 4: "4️⃣", 5: "5️⃣",
@@ -59,6 +60,8 @@ def _parse_body_cell(body_cell) -> dict | None:
         return None
 
     subject, lesson_type = _parse_dis_text(dis_span.get_text(strip=True))
+    if any(kw in subject.lower() for kw in _HIDDEN_SUBJECT_KEYWORDS):
+        return None
     room, teacher        = _parse_meta_text(meta_span.get_text(strip=True) if meta_span else "")
 
     return {"subject": subject, "type": lesson_type, "room": room, "teacher": teacher}

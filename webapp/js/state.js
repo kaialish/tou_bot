@@ -269,7 +269,7 @@ window.TouApp = window.TouApp || {};
         offlineBadge.classList.remove("hidden");
         const sectionLabels = { schedule: "расписание", grades: "оценки", academic_status: "академический статус" };
         const sections = (student.stale_sections || []).map(key => sectionLabels[key]).filter(Boolean);
-        offlineBadge.textContent = sections.length ? "Есть кэш" : "Оффлайн";
+        offlineBadge.textContent = sections.length ? "💾 Кэш" : "Оффлайн";
         offlineBadge.title = sections.length ? `Из кэша: ${sections.join(", ")}` : "Используются сохранённые данные";
         if (sections.includes("расписание") && student.last_updated) {
           offlineBadge.title += `. Расписание от ${student.last_updated}`;
