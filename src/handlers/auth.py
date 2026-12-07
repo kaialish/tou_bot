@@ -123,11 +123,16 @@ async def process_quick_login(callback: CallbackQuery, state: FSMContext):
         if db_cached:
             cached_html, cached_at = db_cached
             await state.set_state(AuthForm.authorized)
-            await state.update_data(cached_html=cached_html, is_offline=True, cached_at=cached_at)
+            is_real_outage = any(w in html_or_err for w in ("недоступен", "не отвечает", "Таймаут", "кодом: 5"))
+            await state.update_data(cached_html=cached_html, is_offline=is_real_outage, cached_at=cached_at)
             await status_msg.delete()
+            if is_real_outage:
+                reason_line = f"⚠️ <i>Автономный режим (портал ToU временно не отвечает).</i>\n\n"
+            else:
+                reason_line = f"⚠️ <i>Не удалось обновить данные с портала (показан кэш от {cached_at}).\nПричина: {html_or_err}</i>\n\n"
             msg = await callback.message.answer(
                 f"🎓 <b>Добро пожаловать в ToUBot!</b>\n\n"
-                f"⚠️ <i>Автономный режим (портал ToU временно не отвечает).</i>\n\n"
+                f"{reason_line}"
                 f"Нажмите по кнопке ниже для перехода в приложение:",
                 parse_mode="HTML",
                 reply_markup=get_main_menu_keyboard(is_admin=(user_id in ADMIN_IDS))
