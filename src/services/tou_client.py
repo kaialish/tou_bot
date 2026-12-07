@@ -1,4 +1,5 @@
 import httpx
+from bs4 import BeautifulSoup
 from aiogram import Bot
 from src.config import get_headers, LOGIN_URL, SCHEDULE_URL, DASHBOARD_URL, ZHURNAL_URL
 from src.services.admin_alerts import notify_portal_incident
@@ -9,6 +10,22 @@ PORTAL_DOWN_MESSAGE = (
     "или на сервере проводятся технические работы.\n\n"
     "Сервер университета не отвечает на запросы. Пожалуйста, попробуйте повторить попытку позже."
 )
+
+
+def _extract_login_error(html: str) -> str:
+    """Извлекает точный текст ошибки авторизации со страницы входа ToU."""
+    try:
+        soup = BeautifulSoup(html, "html.parser")
+        alerts = [
+            el.get_text(" ", strip=True)
+            for el in soup.select("[role='alert'], .login-alerts")
+            if el.get_text(strip=True)
+        ]
+        if alerts:
+            return f"❌ Портал ToU ответил: <b>{alerts[0]}</b>"
+    except Exception:
+        pass
+    return "❌ Не удалось войти в систему. Проверьте правильность логина и пароля."
 
 
 async def get_schedule_html(login: str, password: str, bot: Bot | None = None) -> tuple[bool, str]:
@@ -50,7 +67,7 @@ async def get_schedule_html(login: str, password: str, bot: Bot | None = None) -
                     await notify_portal_incident(bot, is_down=False)
                 return True, res.text
             else:
-                return False, "❌ Не удалось войти в систему. Проверьте правильность логина и пароля."
+                return False, _extract_login_error(login_res.text)
 
     except (httpx.TimeoutException, httpx.ConnectTimeout, httpx.ReadTimeout) as e:
         if bot:
