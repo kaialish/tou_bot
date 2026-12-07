@@ -256,7 +256,6 @@ window.TouApp = window.TouApp || {};
     const student = app.state.data?.student || {};
     const nameEl = document.getElementById("headerStudentName");
     const subEl = document.getElementById("headerSubtext");
-    const offlineBadge = document.getElementById("offlineBadge");
     const demoNoticeBanner = document.getElementById("demoNoticeBanner");
     const demoIcon = document.getElementById("demoIcon");
     const demoBtnLabel = document.getElementById("demoBtnLabel");
@@ -279,15 +278,6 @@ window.TouApp = window.TouApp || {};
     const offlineCacheSince = document.getElementById("offlineCacheSince");
     const showOfflineAlert = Boolean(student.is_offline || student.portal_down) && (!isDemo || app.urlParams.get("offline") === "1");
 
-    if (offlineBadge) {
-      if (showOfflineAlert) {
-        offlineBadge.classList.remove("hidden");
-        offlineBadge.textContent = "⚠️ Кэш";
-        offlineBadge.title = student.offline_reason || "Портал tou.edu.kz не отвечает";
-      } else {
-        offlineBadge.classList.add("hidden");
-      }
-    }
     if (offlineCacheBanner) {
       if (showOfflineAlert) {
         offlineCacheBanner.classList.remove("hidden");
