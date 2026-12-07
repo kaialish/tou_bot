@@ -51,6 +51,8 @@ window.TouApp = window.TouApp || {};
       app.state.isDemoMode = false;
       if (!app.state.data.student) app.state.data.student = {};
       app.state.data.student.is_offline = true;
+      app.state.data.student.portal_down = true;
+      app.state.data.student.offline_reason = "Нет связи с сервером бота / порталом ToU";
     } else {
       console.warn("Локальный кэш отсутствует — переключаемся в демо-режим");
       app.state.isDemoMode = true;
@@ -185,11 +187,19 @@ window.TouApp = window.TouApp || {};
 
     try {
       if (app.state.isDemoMode) {
-        const endpoint = `/api/student-data?demo=1`;
+        const offlineSuffix = app.urlParams.get("offline") === "1" ? "&offline=1" : "";
+        const endpoint = `/api/student-data?demo=1${offlineSuffix}`;
         const response = await fetch(endpoint);
         if (response.ok) {
           const json = await response.json();
           if (json && json.schedule) {
+            if (app.urlParams.get("offline") === "1") {
+              json.student = json.student || {};
+              json.student.is_offline = true;
+              json.student.portal_down = true;
+              json.student.offline_reason = "Портал tou.edu.kz не отвечает (таймаут 7с)";
+              json.student.last_updated = json.student.last_updated || "07.12.2026 в 17:30";
+            }
             app.state.data = json;
           }
         } else if (window.MOCK_DATA) {
@@ -264,18 +274,31 @@ window.TouApp = window.TouApp || {};
         ? "Торайгыров Университет (Демо-режим)"
         : (student.login ? `Логин: ${student.login}` : "Торайгыров Университет");
     }
+    const offlineCacheBanner = document.getElementById("offlineCacheBanner");
+    const offlineCacheReason = document.getElementById("offlineCacheReason");
+    const offlineCacheSince = document.getElementById("offlineCacheSince");
+    const showOfflineAlert = Boolean(student.is_offline || student.portal_down) && (!isDemo || app.urlParams.get("offline") === "1");
+
     if (offlineBadge) {
-      if (student.is_offline && !isDemo) {
+      if (showOfflineAlert) {
         offlineBadge.classList.remove("hidden");
-        const sectionLabels = { schedule: "расписание", grades: "оценки", academic_status: "академический статус" };
-        const sections = (student.stale_sections || []).map(key => sectionLabels[key]).filter(Boolean);
-        offlineBadge.textContent = sections.length ? "💾 Кэш" : "Оффлайн";
-        offlineBadge.title = sections.length ? `Из кэша: ${sections.join(", ")}` : "Используются сохранённые данные";
-        if (sections.includes("расписание") && student.last_updated) {
-          offlineBadge.title += `. Расписание от ${student.last_updated}`;
-        }
+        offlineBadge.textContent = "⚠️ Кэш";
+        offlineBadge.title = student.offline_reason || "Портал tou.edu.kz не отвечает";
       } else {
         offlineBadge.classList.add("hidden");
+      }
+    }
+    if (offlineCacheBanner) {
+      if (showOfflineAlert) {
+        offlineCacheBanner.classList.remove("hidden");
+        if (offlineCacheReason) {
+          offlineCacheReason.textContent = student.offline_reason || "Портал tou.edu.kz временно не отвечает";
+        }
+        if (offlineCacheSince) {
+          offlineCacheSince.textContent = student.last_updated || "неизвестно";
+        }
+      } else {
+        offlineCacheBanner.classList.add("hidden");
       }
     }
     if (demoNoticeBanner) {

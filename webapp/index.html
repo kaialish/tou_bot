@@ -54,7 +54,7 @@
         <div class="flex items-center space-x-1.5 min-w-0">
           <h1 class="font-bold text-base leading-tight text-white truncate" id="headerStudentName">Студент ToU</h1>
           <span id="offlineBadge"
-            class="hidden whitespace-nowrap flex-shrink-0 inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">💾 Кэш</span>
+            class="hidden whitespace-nowrap flex-shrink-0 inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/40">⚠️ Кэш</span>
         </div>
         <p class="text-xs text-slate-400 truncate" id="headerSubtext">Торайгыров Университет</p>
       </div>
@@ -100,6 +100,27 @@
         <span class="text-[11px]">Вы в <b>демо-режиме</b>. Для личного расписания авторизуйтесь в боте.</span>
       </div>
       <button id="btnCloseDemoBanner" class="text-slate-400 hover:text-white px-1">✕</button>
+    </div>
+
+    <!-- БАННЕР ОФФЛАЙН-КЭША (ВИДЕН ТОЛЬКО ПРИ ПАДЕНИИ САЙТА УНИВЕРСИТЕТА) -->
+    <div id="offlineCacheBanner"
+      class="hidden rounded-2xl p-3.5 bg-red-950/60 border border-red-500/60 shadow-lg shadow-red-500/20 space-y-1.5">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+          <span class="flex h-2.5 w-2.5 relative">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500"></span>
+          </span>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-red-400">Данные из кэша • Сайт ToU не отвечает</span>
+        </div>
+      </div>
+      <p class="text-xs text-red-100 leading-snug">
+        Показаны последние сохранённые данные, так как портал университета сейчас недоступен.
+      </p>
+      <div class="text-[11px] text-red-200/90 space-y-0.5 pt-1 border-t border-red-500/25">
+        <div>Причина: <span id="offlineCacheReason" class="font-semibold text-white">Портал tou.edu.kz не отвечает</span></div>
+        <div>Кэш от: <span id="offlineCacheSince" class="font-semibold text-white">—</span></div>
+      </div>
     </div>
 
     <!-- БАННЕР ТЕКУЩЕЙ ПАРЫ (LIVE WIDGET) -->
