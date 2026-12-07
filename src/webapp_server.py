@@ -17,6 +17,8 @@ from src.web.routes_student import (
     handle_index,
     handle_student_data,
     handle_refresh,
+    handle_authenticated_refresh,
+    handle_schedule_refresh,
     handle_user_avatar,
     WEBAPP_DIR,
 )
@@ -40,6 +42,8 @@ def create_app() -> web.Application:
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/student-data", handle_student_data)
     app.router.add_get("/api/refresh", handle_refresh)
+    app.router.add_post("/api/refresh", handle_authenticated_refresh)
+    app.router.add_post("/api/schedule/refresh", handle_schedule_refresh)
     app.router.add_get("/api/user-avatar", handle_user_avatar)
 
     # Админские маршруты
