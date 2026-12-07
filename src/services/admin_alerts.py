@@ -7,6 +7,31 @@ logger = logging.getLogger(__name__)
 
 # Состояние портала ToU в памяти, чтобы избежать спама админу при каждом сбое
 _portal_down_reported: bool = False
+_portal_status: dict = {
+    "is_down": False,
+    "reason": "",
+    "down_since": "",
+}
+
+
+def set_portal_status(is_down: bool, reason: str = "") -> None:
+    """Обновляет глобальный статус доступности портала ToU."""
+    now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
+    if is_down:
+        if not _portal_status["is_down"]:
+            _portal_status["down_since"] = now_str
+        _portal_status["is_down"] = True
+        if reason:
+            _portal_status["reason"] = reason
+    else:
+        _portal_status["is_down"] = False
+        _portal_status["reason"] = ""
+        _portal_status["down_since"] = ""
+
+
+def get_portal_status() -> dict:
+    """Возвращает текущий статус доступности портала ToU."""
+    return dict(_portal_status)
 
 
 async def notify_admins(bot: Bot, text: str) -> None:
@@ -45,12 +70,15 @@ async def notify_admin_shutdown(bot: Bot) -> None:
     await notify_admins(bot, text)
 
 
-async def notify_portal_incident(bot: Bot, is_down: bool, reason: str = "") -> None:
+async def notify_portal_incident(bot: Bot | None, is_down: bool, reason: str = "") -> None:
     """
     Отправляет админам алерт о падении или восстановлении портала ToU.
     Использует дедупликацию, чтобы не спамить при каждом запросе студента.
     """
     global _portal_down_reported
+    set_portal_status(is_down, reason)
+    if not bot:
+        return
     now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
 
     if is_down and not _portal_down_reported:

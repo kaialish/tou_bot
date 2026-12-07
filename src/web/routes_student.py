@@ -24,6 +24,7 @@ from src.database import (
     is_user_subscribed,
     get_user_mook_setting,
 )
+from src.services.admin_alerts import get_portal_status
 from src.services.parser import (
     parse_schedule_items,
     parse_academic_status,
@@ -145,8 +146,14 @@ async def handle_student_data(
         elif cached_zhurnal_res and len(cached_zhurnal_res) > 1:
             last_updated = cached_zhurnal_res[1]
 
-        stale_sections = request.get("stale_sections", [])
-        is_offline = bool(stale_sections) or request.query.get("offline") == "1"
+        portal_status = get_portal_status()
+        force_offline_preview = request.query.get("offline") == "1"
+        is_offline = bool(portal_status["is_down"]) or force_offline_preview
+        offline_reason = (
+            portal_status["reason"]
+            or ("Портал tou.edu.kz временно не отвечает (имитация сбоя)" if force_offline_preview else "")
+            or ("Портал tou.edu.kz временно не отвечает" if is_offline else "")
+        )
 
         payload = {
             "student": {
@@ -156,8 +163,10 @@ async def handle_student_data(
                 "current_week": grades_data.get("current_week", 9),
                 "is_demo": False,
                 "is_offline": is_offline,
-                "last_updated": last_updated,
-                "stale_sections": stale_sections,
+                "portal_down": is_offline,
+                "offline_reason": offline_reason,
+                "last_updated": last_updated or portal_status.get("down_since", ""),
+                "stale_sections": request.get("stale_sections", []) if is_offline else [],
                 "is_admin": is_admin,
             },
             "settings": {
