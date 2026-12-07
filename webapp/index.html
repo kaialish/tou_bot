@@ -43,23 +43,23 @@
 
   <!-- ==================== ВЕРХНЯЯ ШАПКА ==================== -->
   <header
-    class="sticky top-0 z-30 px-4 pt-3 pb-2 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 flex items-center justify-between">
-    <div class="flex items-center space-x-3">
+    class="sticky top-0 z-30 px-4 pt-3 pb-2 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 flex items-center justify-between gap-2">
+    <div class="flex items-center space-x-3 min-w-0 flex-1">
       <div id="headerAvatarContainer"
-        class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 overflow-hidden relative border border-emerald-400/30">
+        class="w-10 h-10 flex-shrink-0 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 overflow-hidden relative border border-emerald-400/30">
         <img id="headerAvatarImg" src="" alt="Avatar" class="w-full h-full object-cover hidden" />
         <span id="headerAvatarFallback" class="text-xl select-none">🎓</span>
       </div>
-      <div>
-        <div class="flex items-center space-x-1.5">
-          <h1 class="font-bold text-base leading-tight text-white" id="headerStudentName">Студент ToU</h1>
+      <div class="min-w-0">
+        <div class="flex items-center space-x-1.5 min-w-0">
+          <h1 class="font-bold text-base leading-tight text-white truncate" id="headerStudentName">Студент ToU</h1>
           <span id="offlineBadge"
-            class="hidden text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">Оффлайн</span>
+            class="hidden whitespace-nowrap flex-shrink-0 inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">💾 Кэш</span>
         </div>
-        <p class="text-xs text-slate-400" id="headerSubtext">Торайгыров Университет</p>
+        <p class="text-xs text-slate-400 truncate" id="headerSubtext">Торайгыров Университет</p>
       </div>
     </div>
-    <div class="flex items-center space-x-2">
+    <div class="flex items-center space-x-2 flex-shrink-0">
       <button id="btnToggleDemo"
         class="text-[11px] font-semibold px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700/60 text-slate-300 hover:text-white active:scale-95 transition-all flex items-center space-x-1"
         title="Переключить режим Демо / Мой аккаунт">
@@ -272,7 +272,7 @@
   <script src="/static/mock_data.js?v=2.7"></script>
   <!-- Модули ToU Mini App -->
   <script src="/static/js/utils.js?v=2.7"></script>
-  <script src="/static/js/state.js?v=2.9"></script>
+  <script src="/static/js/state.js?v=3.0"></script>
   <script src="/static/js/schedule.js?v=2.7"></script>
   <script src="/static/js/grades.js?v=2.7"></script>
   <script src="/static/js/calculator.js?v=2.7"></script>
@@ -280,7 +280,7 @@
   <script src="/static/js/admin.js?v=2.7"></script>
   <script src="/static/js/settings.js?v=2.7"></script>
   <!-- Основная логика приложения -->
-  <script src="/static/app.js?v=2.9"></script>
+  <script src="/static/app.js?v=3.0"></script>
 
   <!-- Модальные окна (подгружаются из /static/partials/modals.html) -->
   <div id="modalsMount"></div>
