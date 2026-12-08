@@ -95,15 +95,30 @@ window.TouApp = window.TouApp || {};
     const btnPingPortal = document.getElementById("adminPingPortalBtn");
     const portalPingRes = document.getElementById("adminPortalPingResult");
     if (btnPingPortal && portalPingRes) {
-      btnPingPortal.addEventListener("click", () => {
+      btnPingPortal.addEventListener("click", async () => {
         app.triggerHaptic("light");
         portalPingRes.classList.remove("hidden");
         portalPingRes.textContent = "Проверка tou.edu.kz... ⏳";
         portalPingRes.className = "text-[11px] p-2 rounded-lg bg-slate-900/80 border border-slate-800 font-mono text-amber-400";
-        setTimeout(() => {
-          portalPingRes.textContent = "tou.edu.kz доступен (HTTP 200 OK) ✅";
-          portalPingRes.className = "text-[11px] p-2 rounded-lg bg-slate-900/80 border border-emerald-800/80 font-mono text-emerald-400";
-        }, 600);
+
+        const userId = app.tg?.initDataUnsafe?.user?.id || app.urlParams.get("user_id") || "demo";
+        const isDemo = app.state.isDemoMode;
+        const endpoint = isDemo ? `/api/admin/ping-portal?demo=1` : `/api/admin/ping-portal?user_id=${userId}`;
+
+        try {
+          const resp = await fetch(endpoint);
+          const data = await resp.json();
+          if (data.portal_ok) {
+            portalPingRes.textContent = data.message || "tou.edu.kz работает (HTTP 200) ✅";
+            portalPingRes.className = "text-[11px] p-2 rounded-lg bg-slate-900/80 border border-emerald-800/80 font-mono text-emerald-400";
+          } else {
+            portalPingRes.textContent = data.message || "tou.edu.kz не отвечает ❌";
+            portalPingRes.className = "text-[11px] p-2 rounded-lg bg-slate-900/80 border border-red-800/80 font-mono text-red-400";
+          }
+        } catch (e) {
+          portalPingRes.textContent = "Не удалось выполнить проверку (ошибка сети) ❌";
+          portalPingRes.className = "text-[11px] p-2 rounded-lg bg-slate-900/80 border border-red-800/80 font-mono text-red-400";
+        }
       });
     }
   };

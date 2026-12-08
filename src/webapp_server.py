@@ -25,6 +25,7 @@ from src.web.routes_student import (
 from src.web.routes_admin import (
     handle_admin_stats,
     handle_admin_toggle_maintenance,
+    handle_admin_ping_portal,
 )
 from src.web.routes_settings import (
     handle_settings_toggle_notifications,
@@ -48,6 +49,7 @@ def create_app() -> web.Application:
 
     # Админские маршруты
     app.router.add_get("/api/admin/stats", handle_admin_stats)
+    app.router.add_get("/api/admin/ping-portal", handle_admin_ping_portal)
     app.router.add_post("/api/admin/toggle-maintenance", handle_admin_toggle_maintenance)
     app.router.add_get("/api/admin/toggle-maintenance", handle_admin_toggle_maintenance)
 
