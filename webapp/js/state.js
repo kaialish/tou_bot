@@ -221,6 +221,23 @@ window.TouApp = window.TouApp || {};
               } catch (e) {}
             }
           }
+        } else if (response.status === 503) {
+          const errJson = await response.json().catch(() => ({}));
+          if (errJson.maintenance) {
+            const maintText = errJson.message || "Сейчас проводятся технические работы. Попробуйте чуть позже.";
+            const mainEl = document.querySelector("main");
+            if (mainEl) {
+              mainEl.innerHTML = `
+                <div class="mt-10 p-6 rounded-2xl glass-card border border-amber-500/40 text-center space-y-3">
+                  <div class="text-4xl">🔧</div>
+                  <h2 class="text-base font-bold text-white">Проводятся технические работы</h2>
+                  <p class="text-xs text-slate-300 leading-relaxed">${maintText}</p>
+                </div>
+              `;
+            }
+            return;
+          }
+          app.fallbackToOfflineCache(userId);
         } else {
           console.warn("Бэкенд вернул статус", response.status, "— активируем оффлайн-кэш");
           app.fallbackToOfflineCache(userId);

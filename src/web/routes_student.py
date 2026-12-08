@@ -23,6 +23,7 @@ from src.database import (
     save_cached_academic_status,
     is_user_subscribed,
     get_user_mook_setting,
+    is_maintenance_active,
 )
 from src.services.admin_alerts import get_portal_status
 from src.services.parser import (
@@ -91,6 +92,11 @@ async def handle_student_data(
             return web.json_response(build_demo_payload())
 
     if user_id:
+        if user_id not in ADMIN_IDS and await is_maintenance_active():
+            return web.json_response(
+                {"maintenance": True, "message": "Проводятся технические работы. Попробуйте чуть позже."},
+                status=503,
+            )
         cached_schedule_res = await get_cached_schedule(user_id)
         cached_zhurnal_res = await get_cached_zhurnal(user_id)
         cached_status_res = await get_cached_academic_status(user_id)

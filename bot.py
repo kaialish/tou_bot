@@ -20,6 +20,7 @@ from src.services import (
     notify_admin_shutdown,
     notify_admin_error,
 )
+from src.services.admin_alerts import set_bot_instance
 from src.webapp_server import start_server as start_webapp_server
 
 logging.basicConfig(
@@ -114,10 +115,10 @@ async def broadcast_startup_resumed():
 
 
 async def on_shutdown():
-    """Выполняется при остановке бота: рассылка + остановка планировщика."""
+    """Выполняется при остановке бота: уведомление админам + остановка планировщика."""
     global scheduler_instance
 
-    await broadcast_shutdown()
+    await notify_admin_shutdown(bot)
 
     if scheduler_instance and scheduler_instance.running:
         scheduler_instance.shutdown(wait=False)
@@ -132,6 +133,7 @@ async def main():
 
     # Асинхронная инициализация SQLite (aiosqlite)
     await init_db()
+    set_bot_instance(bot)
 
     # Запускаем планировщик для уведомлений об окончании пар
     scheduler_instance = start_scheduler(bot)
@@ -139,9 +141,6 @@ async def main():
     # Уведомляем администраторов о старте
     all_users = await get_all_user_ids()
     await notify_admin_startup(bot, len(all_users))
-
-    # Если бот до этого уходил на техперерыв — уведомляем пользователей о возобновлении
-    await broadcast_startup_resumed()
 
     await bot.set_my_commands([
         BotCommand(command="start", description="Главное меню / Авторизация"),

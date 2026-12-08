@@ -1,7 +1,9 @@
+import asyncio
 import logging
 from datetime import datetime
 from aiogram import Bot
 from src.config import ADMIN_IDS, get_kz_now
+from src.database import get_all_user_ids
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +14,52 @@ _portal_status: dict = {
     "reason": "",
     "down_since": "",
 }
+_bot_instance: Bot | None = None
+
+
+def set_bot_instance(bot: Bot | None) -> None:
+    """Сохраняет экземпляр Bot для фоновых уведомлений из веб-админки."""
+    global _bot_instance
+    _bot_instance = bot
+
+
+def get_bot_instance() -> Bot | None:
+    """Возвращает сохранённый экземпляр Bot."""
+    return _bot_instance
+
+
+async def broadcast_maintenance_notice(enabled: bool) -> None:
+    """Однократно уведомляет обычных пользователей о начале или завершении техработ."""
+    bot = _bot_instance
+    if not bot:
+        return
+
+    text = (
+        "🔧 <b>Проводятся технические работы</b>\n\n"
+        "Сейчас бот временно недоступен — мы устанавливаем обновления. "
+        "Пожалуйста, попробуйте чуть позже."
+        if enabled
+        else "🚀 <b>Бот снова доступен!</b>\n\n"
+        "Технические работы завершены, все функции работают в штатном режиме.\n\n"
+        "Нажмите /start, чтобы открыть главное меню ✨"
+    )
+
+    user_ids = [uid for uid in await get_all_user_ids() if uid not in ADMIN_IDS]
+    sent = 0
+    for uid in user_ids:
+        try:
+            await bot.send_message(chat_id=uid, text=text, parse_mode="HTML")
+            sent += 1
+            await asyncio.sleep(0.05)
+        except Exception:
+            pass
+
+    state_word = "включён" if enabled else "выключен"
+    await notify_admins(
+        bot,
+        f"{'🔧' if enabled else '🚀'} <b>Режим техработ {state_word}.</b>\n"
+        f"Уведомление отправлено <b>{sent}</b> из <b>{len(user_ids)}</b> пользователей.",
+    )
 
 
 def set_portal_status(is_down: bool, reason: str = "") -> None:
