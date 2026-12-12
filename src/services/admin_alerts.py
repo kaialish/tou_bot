@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from datetime import datetime
 from aiogram import Bot
 from src.config import ADMIN_IDS, get_kz_now
@@ -9,6 +10,12 @@ logger = logging.getLogger(__name__)
 
 # Состояние портала ToU в памяти, чтобы избежать спама админу при каждом сбое
 _portal_down_reported: bool = False
+_consecutive_failures: int = 0
+_consecutive_successes: int = 0
+_last_alert_ts: float = 0.0
+_FAILURES_THRESHOLD: int = 3
+_RECOVERY_THRESHOLD: int = 2
+_ALERT_COOLDOWN_SEC: float = 180.0
 _portal_status: dict = {
     "is_down": False,
     "reason": "",
@@ -121,16 +128,24 @@ async def notify_admin_shutdown(bot: Bot) -> None:
 async def notify_portal_incident(bot: Bot | None, is_down: bool, reason: str = "") -> None:
     """
     Отправляет админам алерт о падении или восстановлении портала ToU.
-    Использует дедупликацию, чтобы не спамить при каждом запросе студента.
+    Использует порог подряд идущих ошибок и cooldown, чтобы исключить спам при кратковременных тормозах.
     """
-    global _portal_down_reported
-    set_portal_status(is_down, reason)
-    if not bot:
-        return
+    global _portal_down_reported, _consecutive_failures, _consecutive_successes, _last_alert_ts
+    now_ts = time.monotonic()
     now_str = get_kz_now().strftime("%d.%m.%Y в %H:%M")
 
-    if is_down and not _portal_down_reported:
+    if is_down:
+        _consecutive_successes = 0
+        _consecutive_failures += 1
+        if _consecutive_failures < _FAILURES_THRESHOLD:
+            return
+        set_portal_status(True, reason)
+        if not bot or _portal_down_reported:
+            return
+        if _last_alert_ts > 0 and (now_ts - _last_alert_ts) < _ALERT_COOLDOWN_SEC:
+            return
         _portal_down_reported = True
+        _last_alert_ts = now_ts
         text = (
             "🚨 <b>Алерт: Портал ToU недоступен!</b>\n\n"
             f"🕒 Время: <code>{now_str}</code>\n"
@@ -139,8 +154,16 @@ async def notify_portal_incident(bot: Bot | None, is_down: bool, reason: str = "
         )
         await notify_admins(bot, text)
 
-    elif not is_down and _portal_down_reported:
+    else:
+        _consecutive_failures = 0
+        _consecutive_successes += 1
+        if _portal_down_reported and _consecutive_successes < _RECOVERY_THRESHOLD:
+            return
+        set_portal_status(False)
+        if not bot or not _portal_down_reported:
+            return
         _portal_down_reported = False
+        _last_alert_ts = now_ts
         text = (
             "✅ <b>Портал ToU снова в сети!</b>\n\n"
             f"🕒 Время: <code>{now_str}</code>\n"
