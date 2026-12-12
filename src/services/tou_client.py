@@ -37,8 +37,8 @@ async def get_schedule_html(login: str, password: str, bot: Bot | None = None) -
     headers = get_headers("random")
     payload = {"role": "student", "user": login, "password": password}
 
-    # Оптимизированный таймаут: 15s на чтение, 6s на подключение
-    timeout = httpx.Timeout(15.0, connect=6.0)
+    # Оптимизированный таймаут: 30s на чтение, 8s на подключение
+    timeout = httpx.Timeout(30.0, connect=8.0)
 
     try:
         async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=timeout) as client:
@@ -88,7 +88,7 @@ async def get_dashboard_html(login: str, password: str, bot: Bot | None = None) 
     """
     headers = get_headers("random")
     payload = {"role": "student", "user": login, "password": password}
-    timeout = httpx.Timeout(15.0, connect=6.0)
+    timeout = httpx.Timeout(30.0, connect=8.0)
 
     try:
         async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=timeout) as client:
@@ -136,7 +136,7 @@ async def get_zhurnal_html(login: str, password: str, bot: Bot | None = None) ->
     """
     headers = get_headers("random")
     payload = {"role": "student", "user": login, "password": password}
-    timeout = httpx.Timeout(18.0, connect=6.0)
+    timeout = httpx.Timeout(30.0, connect=8.0)
 
     try:
         async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=timeout) as client:
