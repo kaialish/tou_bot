@@ -98,6 +98,12 @@ async def process_quick_login(callback: CallbackQuery, state: FSMContext):
         return
 
     login, password = saved_data
+    if not password:
+        await callback.answer("⚠️ Не удалось расшифровать сохранённый пароль. Войдите заново.", show_alert=True)
+        await callback.message.edit_text("👤 Введите ваш логин от портала ToU:")
+        await state.set_state(AuthForm.waiting_for_login)
+        return
+
     await state.update_data(login=login, password=password)
 
     status_msg = await callback.message.edit_text("🔄 Подключаемся к порталу ToU...")
