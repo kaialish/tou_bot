@@ -12,6 +12,17 @@ PORTAL_DOWN_MESSAGE = (
 )
 
 
+def _is_logged_in(html: str) -> bool:
+    """Проверяет, что авторизация прошла (нет формы входа и есть маркеры личного кабинета)."""
+    lower = html.lower()
+    if 'name="password"' in lower or "name='password'" in lower:
+        return False
+    return any(
+        marker in html
+        for marker in ("schedule-table", "Выход", "Шығу", "logout", "mod=zhurnal", "mod=rasp", "student-zhurnal")
+    )
+
+
 def _extract_login_error(html: str) -> str:
     """Извлекает точный текст ошибки авторизации со страницы входа ToU."""
     try:
@@ -62,7 +73,7 @@ async def get_schedule_html(login: str, password: str, bot: Bot | None = None) -
                     await notify_portal_incident(bot, is_down=True, reason=f"HTTP {res.status_code} при загрузке расписания")
                 return False, PORTAL_DOWN_MESSAGE
 
-            if "schedule-table" in res.text or "Выход" in res.text:
+            if _is_logged_in(res.text):
                 if bot:
                     await notify_portal_incident(bot, is_down=False)
                 return True, res.text
@@ -110,12 +121,12 @@ async def get_dashboard_html(login: str, password: str, bot: Bot | None = None) 
                 return False, PORTAL_DOWN_MESSAGE
 
             # Проверяем успешность входа
-            if "Выход" in res.text or "Академический статус" in res.text or "модул" in res.text.lower() or "dashboard" in res.text.lower():
+            if _is_logged_in(res.text) or "Академический статус" in res.text or "модул" in res.text.lower() or "dashboard" in res.text.lower():
                 if bot:
                     await notify_portal_incident(bot, is_down=False)
                 return True, res.text
             else:
-                return False, "❌ Не удалось войти в систему. Проверьте правильность логина и пароля."
+                return False, _extract_login_error(login_res.text)
 
     except (httpx.TimeoutException, httpx.ConnectTimeout, httpx.ReadTimeout) as e:
         if bot:
@@ -158,12 +169,12 @@ async def get_zhurnal_html(login: str, password: str, bot: Bot | None = None) ->
                 return False, PORTAL_DOWN_MESSAGE
 
             # Проверяем успешность входа и наличие журнала
-            if "Выход" in res.text or "student-zhurnal" in res.text or "Успеваемость за текущий семестр" in res.text:
+            if _is_logged_in(res.text) or "Успеваемость за текущий семестр" in res.text:
                 if bot:
                     await notify_portal_incident(bot, is_down=False)
                 return True, res.text
             else:
-                return False, "❌ Не удалось войти в систему. Проверьте правильность логина и пароля."
+                return False, _extract_login_error(login_res.text)
 
     except (httpx.TimeoutException, httpx.ConnectTimeout, httpx.ReadTimeout) as e:
         if bot:
